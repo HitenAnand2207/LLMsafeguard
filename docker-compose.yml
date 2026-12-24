@@ -1,35 +1,22 @@
 services:
-  guard:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+  safeguard:
+    build: .
     ports:
       - "8000:8000"
     environment:
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      - LOG_STORE_MAX=${LOG_STORE_MAX:-1000}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (see .env.example)}
+      DATABASE_URL: sqlite:////data/safeguard.db
+      COOKIE_SECURE: "false" # plain http on localhost
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SIGNUP_CODE: ${SIGNUP_CODE:-}
+    volumes:
+      - safeguard-data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
 
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
-    ports:
-      - "3000:80"
-    depends_on:
-      guard:
-        condition: service_healthy
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+volumes:
+  safeguard-data:
