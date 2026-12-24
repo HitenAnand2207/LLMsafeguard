@@ -1,0 +1,21 @@
+# Render Blueprint: one free web service. The database lives on Neon (see DEPLOY.md).
+services:
+  - type: web
+    name: llm-safeguard
+    runtime: docker
+    plan: free
+    region: singapore # keep this near the Neon region
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: SIGNUP_CODE # leave blank to let anyone sign up
+        sync: false
+      - key: GROQ_API_KEY # leave blank so each account brings its own
+        sync: false
+      - key: CLIENT_IP_HEADER # visitor address, used only for rate limits
+        value: cf-connecting-ip
