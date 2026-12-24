@@ -1,62 +1,113 @@
-# Shared in-memory log store
-# In production, swap this for PostgreSQL or MongoDB
+"""Request history. Only redacted text is ever written here."""
 
-import os
-from threading import Lock
-from typing import Any, Dict, List
+import time
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import delete, select
 
-LOG_STORE_MAX = int(os.getenv("LOG_STORE_MAX", "1000"))
-log_store: List[Dict[str, Any]] = []
-_log_lock = Lock()
+import config
+from db import RequestEvent, SharedKeyUsage, db_session
 
-
-def append_log(entry: Dict[str, Any]) -> None:
-    """Append a log entry and keep only the newest LOG_STORE_MAX entries."""
-    with _log_lock:
-        log_store.append(entry)
-        overflow = len(log_store) - LOG_STORE_MAX
-        if overflow > 0:
-            del log_store[:overflow]
+MAX_TEXT = 4000
 
 
-def update_latest_log(updates: Dict[str, Any]) -> None:
-    """Update the most recent log entry in a thread-safe way."""
-    with _log_lock:
-        if not log_store:
-            return
-        log_store[-1].update(updates)
+def record(user_id: str, **fields) -> int:
+    fields["text"] = fields["text"][:MAX_TEXT]
+    with db_session() as db:
+        event = RequestEvent(user_id=user_id, **fields)
+        db.add(event)
+        db.flush()
+        oldest_dropped = db.scalar(
+            select(RequestEvent.id)
+            .where(RequestEvent.user_id == user_id)
+            .order_by(RequestEvent.id.desc())
+            .offset(config.HISTORY_LIMIT)
+            .limit(1)
+        )
+        if oldest_dropped is not None:
+            db.execute(
+                delete(RequestEvent).where(
+                    RequestEvent.user_id == user_id, RequestEvent.id <= oldest_dropped
+                )
+            )
+        return event.id
 
 
-def get_logs(*, limit: int = 100, offset: int = 0, newest_first: bool = True) -> Dict[str, Any]:
-    """Return a paginated snapshot of logs."""
-    safe_limit = max(1, min(limit, LOG_STORE_MAX))
-    safe_offset = max(0, offset)
+def set_status(event_id: int, status: str, error: str = "") -> None:
+    """Updates by id, so parallel requests cannot overwrite each other's result."""
+    with db_session() as db:
+        event = db.get(RequestEvent, event_id)
+        if event:
+            event.status = status
+            event.error = error[:500]
 
-    with _log_lock:
-        snapshot = list(log_store)
 
-    if newest_first:
-        snapshot = list(reversed(snapshot))
-
-    page = snapshot[safe_offset : safe_offset + safe_limit]
+def list_events(user_id: str, *, limit: int, before: int | None, outcome: str | None, query: str) -> dict:
+    statement = select(RequestEvent).where(RequestEvent.user_id == user_id)
+    if before:
+        statement = statement.where(RequestEvent.id < before)
+    if outcome:
+        statement = statement.where(RequestEvent.outcome == outcome)
+    if query.strip():
+        statement = statement.where(RequestEvent.text.icontains(query.strip(), autoescape=True))
+    with db_session() as db:
+        rows = db.scalars(statement.order_by(RequestEvent.id.desc()).limit(limit + 1)).all()
     return {
-        "total": len(snapshot),
-        "offset": safe_offset,
-        "limit": safe_limit,
-        "logs": page,
+        "requests": [
+            {
+                column: getattr(row, column)
+                for column in ("id", "created_at", "source", "model", "outcome", "status", "text", "findings", "error")
+            }
+            for row in rows[:limit]
+        ],
+        "has_more": len(rows) > limit,
     }
 
 
-def clear_logs() -> int:
-    """Clear all logs and return the number of removed entries."""
-    with _log_lock:
-        removed = len(log_store)
-        log_store.clear()
-    return removed
+def clear(user_id: str) -> int:
+    with db_session() as db:
+        return db.execute(delete(RequestEvent).where(RequestEvent.user_id == user_id)).rowcount
 
 
-def get_log_snapshot() -> List[Dict[str, Any]]:
-    """Return a thread-safe full copy of logs for aggregate calculations."""
-    with _log_lock:
-        return list(log_store)
+def stats(user_id: str, *, days: int, utc_offset_minutes: int) -> dict:
+    """Outcome counts per local day, plus how often each kind of finding came up."""
+    zone = timezone(timedelta(minutes=utc_offset_minutes))
+    today = datetime.now(zone).date()
+    dates = [today - timedelta(days=n) for n in reversed(range(days))]
+    since = datetime(dates[0].year, dates[0].month, dates[0].day, tzinfo=zone).timestamp()
+    daily = {d.isoformat(): Counter() for d in dates}
+    totals, types = Counter(), Counter()
+    with db_session() as db:
+        rows = db.execute(
+            select(RequestEvent.created_at, RequestEvent.outcome, RequestEvent.findings).where(
+                RequestEvent.user_id == user_id, RequestEvent.created_at >= since
+            )
+        ).all()
+    for created_at, outcome, findings in rows:
+        totals[outcome] += 1
+        day = datetime.fromtimestamp(created_at, zone).date().isoformat()
+        if day in daily:
+            daily[day][outcome] += 1
+        types.update((f["kind"], f["type"]) for f in findings)
+    names = ("passed", "redacted", "flagged", "blocked")
+    return {
+        "total": sum(totals.values()),
+        "outcomes": {name: totals[name] for name in names},
+        "days": [{"date": d, **{name: c[name] for name in names}} for d, c in daily.items()],
+        "findings": [{"kind": k, "type": t, "requests": n} for (k, t), n in types.most_common(12)],
+    }
+
+
+def take_shared_key_slot(user_id: str) -> bool:
+    """Counts one use of the shared Groq key. False once today's allowance is gone."""
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    with db_session() as db:
+        usage = db.get(SharedKeyUsage, (user_id, day), with_for_update=True)
+        if usage is None:
+            usage = SharedKeyUsage(user_id=user_id, day=day, count=0)
+            db.add(usage)
+        if usage.count >= config.SHARED_KEY_DAILY_LIMIT:
+            return False
+        usage.count += 1
+        return True
