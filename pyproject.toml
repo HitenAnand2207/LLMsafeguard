@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "llmsafeguard"
+name = "llmsafeguard-ai"  # PyPI refuses "llmsafeguard": too close to another project
 dynamic = ["version"]
 description = "Keep private data out of AI models, and out of the wrong tools. No account, no dependencies."
 readme = "README.md"

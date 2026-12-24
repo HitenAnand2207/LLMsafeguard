@@ -1,0 +1,60 @@
+# Publishes the packages when a version tag such as v3.0.1 is pushed. See DEPLOY.md.
+# PyPI and npm trust this workflow by name, so no passwords or tokens are stored.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check that the tag and both versions agree
+        run: |
+          python scripts/check_version.py "$GITHUB_REF_NAME"
+      - run: pip install -e ".[dev]" build twine
+      - run: python -m pytest -q && npm test
+      - run: python -m build && twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-package
+          path: dist/
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-package
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish, unless this version is already there
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "llmsafeguard@$version" version 2>/dev/null | grep -q .; then
+            echo "llmsafeguard $version is already on npm"
+          else
+            npm publish
+          fi

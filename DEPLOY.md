@@ -12,17 +12,29 @@ and scans text in the visitor's browser, so there is no server or database.
 
 ## The packages
 
-People can already install from GitHub. To offer `pip install llmsafeguard` and
-`npm install llmsafeguard` you need free accounts on PyPI and npm:
+The Python package is `llmsafeguard-ai` on PyPI (imported as `llmsafeguard`) and
+the JavaScript one is `llmsafeguard` on npm. Pushing a version tag publishes both
+through `.github/workflows/release.yml`, without any stored password.
+
+Set this up once:
+
+1. **PyPI:** under **Your account > Publishing**, add a GitHub publisher: project
+   `llmsafeguard-ai`, owner `HitenAnand2207`, repository `LLMsafeguard`, workflow
+   `release.yml`, environment left empty.
+2. **npm:** run `npm login` and `npm publish` for the first version. Then, in the
+   package's settings on npmjs.com, add a GitHub Actions trusted publisher with
+   the same owner, repository and workflow, and allow `npm publish`. Do this just
+   before the next release: npm drops it if it is not used within 2 days.
+
+For each release, raise the version in `python/llmsafeguard/__init__.py` and
+`package.json`, commit, then:
 
 ```sh
-python -m pip install build twine
-python -m build
-python -m twine upload dist/*
-npm publish
+git tag v3.0.1
+git push origin main v3.0.1
 ```
 
-Raise the version in `python/llmsafeguard/__init__.py` and `package.json` first.
+A published version can never be replaced, only followed by a new one.
 
 ## The proxy
 
