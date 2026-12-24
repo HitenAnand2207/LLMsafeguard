@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llmsafeguard"
+dynamic = ["version"]
+description = "Keep private data out of AI models, and out of the wrong tools. No account, no dependencies."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["llm", "ai", "agents", "security", "pii", "redaction", "prompt-injection", "guardrails", "mcp"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+safeguard = "llmsafeguard.cli:main"
+
+[project.urls]
+Homepage = "https://hitenanand2207.github.io/LLMsafeguard/"
+Source = "https://github.com/HitenAnand2207/LLMsafeguard"
+
+[tool.hatch.version]
+path = "python/llmsafeguard/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/llmsafeguard"]
+
+[tool.hatch.build.targets.sdist]
+include = ["python", "tests", "LICENSE", "README.md"]
+
+[tool.pytest.ini_options]
+pythonpath = ["python"]
+testpaths = ["tests"]
