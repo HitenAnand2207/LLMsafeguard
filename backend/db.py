@@ -13,7 +13,8 @@ _sqlite = DATABASE_URL.startswith("sqlite")
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,  # serverless Postgres drops idle connections
-    connect_args={"check_same_thread": False} if _sqlite else {},
+    # Neon's default address goes through PgBouncer, where automatic prepared statements can fail.
+    connect_args={"check_same_thread": False} if _sqlite else {"prepare_threshold": None},
 )
 
 if _sqlite:
