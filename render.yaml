@@ -13,9 +13,8 @@ services:
         generateValue: true
       - key: DATABASE_URL # Neon connection string
         sync: false
-      - key: SIGNUP_CODE # leave blank to let anyone sign up
-        sync: false
-      - key: GROQ_API_KEY # leave blank so each account brings its own
-        sync: false
       - key: CLIENT_IP_HEADER # visitor address, used only for rate limits
         value: cf-connecting-ip
+# Optional, added later in the Render dashboard under Environment:
+#   SIGNUP_CODE    people need this code to create an account
+#   GROQ_API_KEY   shared by accounts that have not saved their own key
