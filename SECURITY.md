@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.0.x   | ✅ Yes     |
-| < 1.0   | ❌ No      |
+| 2.0.x   | ✅ Yes     |
+| < 2.0   | ❌ No      |
 
 ---
 
@@ -50,12 +50,13 @@ The following are out of scope:
 
 ## Security Design Notes
 
-This project is a **local proxy** — it is designed to run inside your network, not exposed to the public internet. A few things to keep in mind:
-
-- **Do not expose port 8000 publicly.** The guard has no authentication by default. It is designed to sit between your internal application and the LLM provider.
-- **The audit log is in-memory.** No data is written to disk or sent anywhere. Logs are lost on restart. In production, connect it to your own database (PostgreSQL support is on the roadmap).
-- **GROQ_API_KEY in `.env`** — never commit your `.env` file. It is already in `.gitignore`.
-- **CORS is open by default** (`allow_origins=["*"]`). Restrict this in production to your frontend's origin only.
+- **Passwords** are hashed with Argon2id. Logins use random tokens in `HttpOnly`, `SameSite=Lax` cookies, and only their hashes are stored.
+- **API keys** are stored as hashes and shown once. They can send prompts but cannot read history or settings.
+- **Groq keys** are encrypted with a key derived from `SECRET_KEY`.
+- **History** contains redacted text only. Anything the detectors miss is stored as written.
+- **Rate limits** apply to log-ins, the public demo and each account. They are held in memory, so run a single instance.
+- **Emails are not verified**, and there are no reset emails. Recovery uses a one-time code.
+- **Never commit `.env`.** It is already in `.gitignore`.
 
 ---
 

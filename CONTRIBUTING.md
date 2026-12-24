@@ -15,12 +15,14 @@ Edit `backend/detectors/pii_detector.py` and add a new pattern to `PII_PATTERNS`
 
 ```python
 {
-    "type": "PAN_CARD",                          # Your type name
-    "pattern": r'\b[A-Z]{5}\d{4}[A-Z]\b',       # Your regex
-    "replacement": "[PAN_REDACTED]",             # Replacement text
+    "type": "IBAN",                              # Your type name
+    "pattern": r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b",
+    "replacement": "[IBAN_REDACTED]",            # Must end in _REDACTED]
     "severity": "HIGH"                           # CRITICAL / HIGH / MEDIUM / LOW
 }
 ```
+
+Then name it in `frontend/src/labels.js` and add a case to `backend/tests/test_detectors.py`.
 
 ### 2. Add a new injection detection rule
 Edit `backend/detectors/injection_detector.py` and add to `INJECTION_RULES`:
@@ -40,7 +42,7 @@ Edit `backend/detectors/injection_detector.py` and add to `INJECTION_RULES`:
 Create `backend/providers/your_provider.py`:
 
 ```python
-async def call_your_provider(messages, model, temperature, max_tokens):
+async def call_your_provider(payload: dict, api_key: str) -> dict:
     # Call the API
     # Return OpenAI-compatible response format
     ...
@@ -52,20 +54,7 @@ Then add it to `backend/proxy/router.py`.
 
 ## Setup for Development
 
-```bash
-git clone https://github.com/YOUR_USERNAME/sovereign-llm-guard
-cd sovereign-llm-guard/backend
-pip install -r requirements.txt
-cp .env.example .env
-# Add your GROQ_API_KEY
-python main.py
-```
-
-If you are on Windows PowerShell, use:
-
-```bash
-Copy-Item .env.example .env
-```
+See [Run it locally](README.md#run-it-locally). Run `python -m pytest` in `backend/` before opening a PR.
 
 ---
 
