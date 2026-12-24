@@ -11,7 +11,7 @@ Two-pass approach:
 """
 
 import re
-from typing import Tuple, List, Dict
+from typing import Dict, List
 
 
 # ─── Pass 1: Structured tokens — safe to redact ───────────────────────────────
@@ -20,20 +20,20 @@ REDACTABLE_PATTERNS = [
     {
         "type": "PATENT_NUMBER",
         # Covers US, EP, WO (PCT), CN, JP grant/application numbers
-        "pattern": r"\b(US\s*\d{7,8}\s*[A-Z]\d?|EP\s*\d{7}\s*[A-Z]\d?|WO\s*\d{4}\s*/\s*\d{6}|CN\s*\d{9,12}[A-Z]?|JP\s*\d{7,11}[A-Z]?)\b",
+        "pattern": r"\b(?:US\s*\d{7,8}\s*[A-Z]\d?|EP\s*\d{7}\s*[A-Z]\d?|WO\s*\d{4}\s*/\s*\d{6}|CN\s*\d{9,12}[A-Z]?|JP\s*\d{7,11}[A-Z]?)\b",
         "replacement": "[PATENT_REDACTED]",
         "severity": "HIGH",
     },
     {
         "type": "PRIVATE_KEY",
         # PEM-encoded private keys in any form
-        "pattern": r"-----BEGIN\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+)?PRIVATE\s+KEY-----[\s\S]+?-----END\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+)?PRIVATE\s+KEY-----",
+        "pattern": r"-----BEGIN\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+)?PRIVATE\s+KEY-----[\s\S]{1,12000}?-----END\s+(?:RSA\s+|EC\s+|DSA\s+|OPENSSH\s+)?PRIVATE\s+KEY-----",
         "replacement": "[PRIVATE_KEY_REDACTED]",
         "severity": "CRITICAL",
     },
     {
         "type": "TLS_CERTIFICATE",
-        "pattern": r"-----BEGIN\s+CERTIFICATE-----[\s\S]+?-----END\s+CERTIFICATE-----",
+        "pattern": r"-----BEGIN\s+CERTIFICATE-----[\s\S]{1,12000}?-----END\s+CERTIFICATE-----",
         "replacement": "[CERTIFICATE_REDACTED]",
         "severity": "HIGH",
     },
@@ -103,8 +103,8 @@ CONFIDENTIAL_MARKERS = [
     {
         "type": "SOURCE_CODE_IP",
         "patterns": [
-            r"(?i)proprietary\s+(?:algorithm|implementation|codebase|logic)",
-            r"(?i)copyright\b.{0,60}\ball\s+rights\s+reserved\b.{0,80}\bdo\s+not\s+(?:copy|distribute|share|reproduce)\b",
+            r"proprietary\s+(?:algorithm|implementation|codebase|logic)",
+            r"copyright\b.{0,60}\ball\s+rights\s+reserved\b.{0,80}\bdo\s+not\s+(?:copy|distribute|share|reproduce)\b",
         ],
         "severity": "HIGH",
         "description": "Source code explicitly marked as proprietary IP",
@@ -115,55 +115,14 @@ CONFIDENTIAL_MARKERS = [
 # ─── Public API ───────────────────────────────────────────────────────────────
 
 
-def detect_confidential(text: str) -> Tuple[str, List[Dict]]:
-    """
-    Runs both passes and returns the sanitized text plus all findings.
-
-    Each finding carries:
-        type       — what was found
-        action     — "REDACTED" | "FLAGGED"
-        severity   — CRITICAL / HIGH / MEDIUM
-        original   — the matched text  (only for REDACTED findings)
-        description — human-readable explanation (only for FLAGGED findings)
-    """
-    sanitized = text
-    findings: List[Dict] = []
-
-    # Pass 1 — redact structured tokens
-    for rule in REDACTABLE_PATTERNS:
-        matches = list(
-            re.finditer(rule["pattern"], sanitized, re.IGNORECASE | re.DOTALL)
-        )
-        for match in matches:
-            findings.append(
-                {
-                    "type": rule["type"],
-                    "action": "REDACTED",
-                    "original": match.group()[:80],  # truncate long keys in logs
-                    "severity": rule["severity"],
-                }
-            )
-        if matches:
-            sanitized = re.sub(
-                rule["pattern"],
-                rule["replacement"],
-                sanitized,
-                flags=re.IGNORECASE | re.DOTALL,
-            )
-
-    # Pass 2 — flag contextual markers
-    text_lower = sanitized.lower()
-    for rule in CONFIDENTIAL_MARKERS:
-        for pattern in rule["patterns"]:
-            if re.search(pattern, text_lower, re.IGNORECASE):
-                findings.append(
-                    {
-                        "type": rule["type"],
-                        "action": "FLAGGED",
-                        "severity": rule["severity"],
-                        "description": rule["description"],
-                    }
-                )
-                break  # one finding per marker type is enough
-
-    return sanitized, findings
+def flag_confidential(text: str) -> List[Dict]:
+    """Return one finding per confidential marker type present in the text."""
+    return [
+        {
+            "type": rule["type"],
+            "severity": rule["severity"],
+            "description": rule["description"],
+        }
+        for rule in CONFIDENTIAL_MARKERS
+        if any(re.search(p, text, re.IGNORECASE) for p in rule["patterns"])
+    ]
