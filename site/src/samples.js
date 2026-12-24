@@ -20,13 +20,11 @@ export const OUTCOMES = {
   blocked: "Injection found",
 };
 
-const REPO = "github.com/HitenAnand2207/LLMsafeguard";
-
 export const INSTALL = {
   Python: {
     note: "Wrap your own model call. Python 3.10 or newer, no other packages.",
     steps: [
-      ["Install", `pip install git+https://${REPO}`],
+      ["Install", "pip install llmsafeguard-ai"],
       ["Use it", `from llmsafeguard import Safeguard
 
 guard = Safeguard(tools={"send_email": ["EMAIL"]})
@@ -42,7 +40,7 @@ args, held = chat.release("send_email", answer.tool_args)`],
   JavaScript: {
     note: "The same rules in Node, browsers, Deno, Bun and edge functions. Types included.",
     steps: [
-      ["Install", "npm install github:HitenAnand2207/LLMsafeguard"],
+      ["Install", "npm install llmsafeguard"],
       ["Use it", `import { Safeguard } from "llmsafeguard";
 
 const guard = new Safeguard({ tools: { send_email: ["EMAIL"] } });

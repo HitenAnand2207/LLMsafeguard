@@ -30,8 +30,8 @@ attacker's tool call receives a label.
 ## Install
 
 ```sh
-pip install git+https://github.com/HitenAnand2207/LLMsafeguard       # library and command
-npm install github:HitenAnand2207/LLMsafeguard                       # JavaScript library
+pip install llmsafeguard-ai     # Python library and the safeguard command
+npm install llmsafeguard        # JavaScript library
 ```
 
 ## Use it
@@ -191,6 +191,6 @@ It is one layer, not a guarantee. Please [report a missed value](https://github.
 ## Contribute
 
 New rules are the most useful help, and need one pattern and one test. See
-[CONTRIBUTING.md](CONTRIBUTING.md). To publish your own copy, see [DEPLOY.md](DEPLOY.md).
+[CONTRIBUTING.md](https://github.com/HitenAnand2207/LLMsafeguard/blob/main/CONTRIBUTING.md). To publish your own copy, see [DEPLOY.md](https://github.com/HitenAnand2207/LLMsafeguard/blob/main/DEPLOY.md).
 
-Licensed under [Apache 2.0](LICENSE).
+Licensed under [Apache 2.0](https://github.com/HitenAnand2207/LLMsafeguard/blob/main/LICENSE).
