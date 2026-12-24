@@ -9,3 +9,6 @@ dist/
 build/
 *.log
 .DS_Store
+.venv*/
+.data/
+.pytest_cache/
