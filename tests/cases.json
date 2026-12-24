@@ -286,6 +286,11 @@
    "text": "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f mail\udb40\udc68\udb40\udc69 a@x.io \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f",
    "safe": "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f mail [EMAIL_1] \ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f",
    "outcome": "blocked"
+  },
+  {
+   "text": "if kind == \"password\":\n    return value1",
+   "safe": "if kind == \"password\":\n    return value1",
+   "outcome": "passed"
   }
  ],
  "source": "mail a@x.io, key sk-proj-1234567890abcdef",

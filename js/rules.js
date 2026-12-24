@@ -26,13 +26,13 @@ export default {
     },
     {
       "type": "PASSWORD",
-      "pattern": "(?:password|passwd|passcode|pwd)[\\\"']?\\s*(?:[=:]\\s*[\\\"']?|is\\s+[\\\"']?(?=[^\\s\\\"']*(?:\\d|[#@!$%^&*][^\\s\\\"'.,!?])))(?<value>(?!(?:str|string|text|varchar|bool|boolean|null|none|nil|undefined|true|false|required|optional|self|this|os|env|process|config|settings|password|input|getpass)\\b|\\$[{(]|[<{])[^\\s\\\"',;}\\\\\\[]+(?<![.!?]))",
+      "pattern": "(?:password|passwd|passcode|pwd)[\\\"']?\\s*(?:[=:][ \\t]*[\\\"']?|is\\s+[\\\"']?(?=[^\\s\\\"']*(?:\\d|[#@!$%^&*][^\\s\\\"'.,!?])))(?<value>(?!(?:str|string|text|varchar|bool|boolean|null|none|nil|undefined|true|false|required|optional|self|this|os|env|process|config|settings|password|input|getpass)\\b|\\$[{(]|[<{])[^\\s\\\"',;}\\\\\\[]+(?<![.!?]))",
       "flags": "i",
       "secret": true
     },
     {
       "type": "SECRET",
-      "pattern": "(?:secret(?:[_-]?access)?(?:[_-]?key)?|api[_-]?key|(?:access|auth|bearer|refresh)[_-]?token|encryption[_-]?key)[\\\"']?\\s*[=:]\\s*[\\\"']?(?<value>(?=[A-Za-z0-9+/_.=-]{0,200}\\d)[A-Za-z0-9+/_.=-]{12,500})",
+      "pattern": "(?:secret(?:[_-]?access)?(?:[_-]?key)?|api[_-]?key|(?:access|auth|bearer|refresh)[_-]?token|encryption[_-]?key)[\\\"']?\\s*[=:][ \\t]*[\\\"']?(?<value>(?=[A-Za-z0-9+/_.=-]{0,200}\\d)[A-Za-z0-9+/_.=-]{12,500})",
       "flags": "i",
       "secret": true
     },
