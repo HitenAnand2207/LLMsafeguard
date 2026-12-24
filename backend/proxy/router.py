@@ -1,209 +1,281 @@
-"""
-Proxy Router — intercepts requests, runs detection, forwards safe prompts to Groq
-"""
+"""Guard endpoints: scan a prompt, or scan and forward it to the model."""
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
-from typing import Optional, List
-import time
-import uuid
+import json
+from typing import Any, List, Literal, Optional, Union
 
-from detectors.pii_detector import detect_and_redact_pii
-from detectors.injection_detector import detect_injection
-from detectors.confidential_detector import detect_confidential
-from providers.groq_provider import call_groq
-from proxy.logs import append_log, update_latest_log
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+import config
+import security
+from db import User
+from detectors.engine import ScanResult, redact, scan, should_block_injection
+from providers.groq_provider import ProviderError, call_groq, stream_groq
+from proxy import logs
+from security import api_caller, current_user, limiter
 
 router = APIRouter()
 
+MAX_CHARS = 20_000
+MAX_TOTAL_CHARS = 200_000
+FORWARDED_OPTIONS = {
+    "temperature", "top_p", "stop", "seed", "n", "stream", "stream_options",
+    "max_tokens", "max_completion_tokens", "presence_penalty", "frequency_penalty",
+    "response_format", "reasoning_effort", "reasoning_format",
+    "tools", "tool_choice", "parallel_tool_calls",
+}  # fmt: skip
+
+
+class TextPart(BaseModel):
+    type: Literal["text"]
+    text: str = Field(max_length=MAX_CHARS)
+
 
 class Message(BaseModel):
-    role: str = Field(pattern=r"^(system|user|assistant|tool)$")
-    content: str = Field(min_length=1, max_length=20000)
+    role: Literal["system", "developer", "user", "assistant", "tool"]
+    content: Union[str, List[TextPart], None] = None
+    name: Optional[str] = Field(default=None, max_length=64)
+    tool_calls: Optional[List[dict]] = None
+    tool_call_id: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("content")
     @classmethod
-    def content_must_not_be_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("message content cannot be blank")
+    def check_content(cls, value):
+        if isinstance(value, str) and len(value) > MAX_CHARS:
+            raise ValueError(f"a message can hold at most {MAX_CHARS} characters")
         return value
 
 
 class ChatRequest(BaseModel):
-    model: Optional[str] = Field(default="llama-3.3-70b-versatile", max_length=128)
-    messages: List[Message] = Field(min_length=1)
-    temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
-    max_tokens: Optional[int] = Field(default=1024, ge=1, le=8192)
-    block_on_injection: Optional[bool] = True  # block prompt injections (default: on)
-    block_on_confidential: Optional[bool] = (
-        False  # block confidential content (default: warn only)
-    )
+    model_config = ConfigDict(extra="allow")
+    model: Optional[str] = Field(default=None, max_length=128)
+    messages: List[Message] = Field(min_length=1, max_length=500)
+    stream: bool = False
+    block_on_injection: Optional[bool] = None  # None: follow the account's policy
+    block_on_confidential: Optional[bool] = None
 
 
-class SimplePromptRequest(BaseModel):
-    prompt: str = Field(min_length=1, max_length=20000)
-    model: Optional[str] = Field(default="llama-3.3-70b-versatile", max_length=128)
+class Prompt(BaseModel):
+    prompt: str = Field(min_length=1, max_length=MAX_CHARS)
 
     @field_validator("prompt")
     @classmethod
-    def prompt_must_not_be_blank(cls, value: str) -> str:
+    def not_blank(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("prompt cannot be blank")
+            raise ValueError("Write something to scan first.")
         return value
 
 
-@router.post("/v1/chat/completions")
-async def chat_completions(request: ChatRequest):
-    """
-    OpenAI-compatible endpoint. Drop-in replacement.
-    Intercepts, sanitizes, then forwards to Groq.
-    """
-    request_id = str(uuid.uuid4())[:8]
-    # Process each message
-    sanitized_messages = []
-    pii_detected = False
-    pii_types_found = []
-    injection_detected = False
-    injection_reason = ""
-    confidential_detected = False
-    confidential_types_found = []
-    blocked = False
-    block_reason = ""
+class DemoPrompt(Prompt):
+    prompt: str = Field(min_length=1, max_length=2000)
 
-    for msg in request.messages:
-        if msg.role == "user":
-            # Step 1: Detect and redact PII
-            sanitized_content, pii_results = detect_and_redact_pii(msg.content)
-            if pii_results:
-                pii_detected = True
-                pii_types_found.extend([r["type"] for r in pii_results])
 
-            # Step 2: Detect prompt injection
-            injection_result = detect_injection(sanitized_content)
-            if injection_result["detected"]:
-                injection_detected = True
-                injection_reason = injection_result["reason"]
-                if request.block_on_injection:
-                    blocked = True
-                    block_reason = "injection"
+def _redact_json(value: Any, found: list) -> Any:
+    """Redact inside parsed JSON so tool arguments stay valid JSON."""
+    if isinstance(value, dict):
+        return {k: _redact_json(v, found) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_json(v, found) for v in value]
+    if isinstance(value, bool) or value is None:
+        return value
+    text = value if isinstance(value, str) else json.dumps(value)
+    clean, spans = redact(text)
+    found.extend(spans)
+    return clean if spans else value
 
-            # Step 3: Detect confidential / proprietary content
-            sanitized_content, confidential_results = detect_confidential(
-                sanitized_content
-            )
-            if confidential_results:
-                confidential_detected = True
-                confidential_types_found.extend(
-                    [r["type"] for r in confidential_results]
-                )
-                if request.block_on_confidential and not blocked:
-                    blocked = True
-                    block_reason = "confidential"
 
-            sanitized_messages.append({"role": msg.role, "content": sanitized_content})
-        else:
-            sanitized_messages.append({"role": msg.role, "content": msg.content})
+def _summarise(spans: list, injections: list[dict], confidential: list[dict]) -> list[dict]:
+    """One entry per kind and type, without the sensitive text itself."""
+    found = [{"kind": "redaction", "type": s.rule["type"], "severity": s.rule["severity"]} for s in spans]
+    found += [
+        {"kind": "injection", "type": f["category"], "severity": f["severity"], "description": f["description"]}
+        for i in injections
+        for f in i["findings"]
+    ]
+    found += [{"kind": "confidential", **f} for f in confidential]
+    return list({(f["kind"], f["type"]): f for f in found}.values())
 
-    # Extract only user messages for the log (skip system prompt)
-    user_original = [m.model_dump() for m in request.messages if m.role == "user"]
-    user_sanitized = [m for m in sanitized_messages if m["role"] == "user"]
 
-    # Log the request
-    log_entry = {
-        "id": request_id,
-        "timestamp": time.time(),
-        "original_messages": user_original,
-        "sanitized_messages": user_sanitized,
-        "pii_detected": pii_detected,
-        "pii_types": list(set(pii_types_found)),
-        "injection_detected": injection_detected,
-        "injection_reason": injection_reason,
-        "confidential_detected": confidential_detected,
-        "confidential_types": list(set(confidential_types_found)),
-        "blocked": blocked,
-        "block_reason": block_reason,
-        "model": request.model,
-    }
-    append_log(log_entry)
-
-    # Block if injection or confidential content triggered a block
+def _outcome(findings: list[dict], blocked: bool) -> str:
+    kinds = {f["kind"] for f in findings}
     if blocked:
-        if block_reason == "confidential":
-            block_detail = f"Confidential content detected: {', '.join(set(confidential_types_found))}"
-            block_message = "Confidential or proprietary content detected"
-        else:
-            block_detail = injection_reason
-            block_message = "Prompt injection attempt detected"
+        return "blocked"
+    if kinds & {"injection", "confidential"}:
+        return "flagged"
+    return "redacted" if kinds else "passed"
 
+
+@router.post("/v1/chat/completions", tags=["guard"])
+async def chat_completions(request: ChatRequest, user: User = Depends(api_caller)):
+    """OpenAI-compatible. Redacts every message, then forwards to Groq unless blocked."""
+    model = request.model or config.DEFAULT_MODEL
+    total = sum(len(m.content) if isinstance(m.content, str) else sum(len(p.text) for p in m.content or [])
+                for m in request.messages)  # fmt: skip
+    if total > MAX_TOTAL_CHARS:
+        raise HTTPException(413, f"The conversation is over {MAX_TOTAL_CHARS} characters.")
+
+    def scan_messages():
+        spans, injections, confidential, shown, outgoing = [], [], [], "", []
+        for message in request.messages:
+            clean = message.model_dump(exclude_none=True)
+            parts = [message.content] if isinstance(message.content, str) else [p.text for p in message.content or []]
+            cleaned = []
+            for part in parts:
+                result = scan(part)
+                cleaned.append(result.sanitized)
+                spans.extend(result.spans)
+                # System and assistant text comes from the app itself. User text and
+                # tool results (web pages, files) are where attacks arrive.
+                if message.role in {"user", "tool"}:
+                    injections.append(result.injection)
+                    confidential.extend(result.confidential)
+            if isinstance(message.content, str):
+                clean["content"] = cleaned[0]
+            elif message.content is not None:
+                clean["content"] = [{"type": "text", "text": t} for t in cleaned]
+            elif message.role == "assistant":
+                clean["content"] = None
+            for call in clean.get("tool_calls", []):
+                function = call.get("function")
+                if isinstance(function, dict) and isinstance(function.get("arguments"), str):
+                    try:
+                        function["arguments"] = json.dumps(_redact_json(json.loads(function["arguments"]), spans))
+                    except ValueError:
+                        function["arguments"], extra = redact(function["arguments"])
+                        spans.extend(extra)
+            if message.role == "user":
+                shown = "\n".join(cleaned)
+            outgoing.append(clean)
+        return spans, injections, confidential, shown, outgoing
+
+    spans, injections, confidential, shown, outgoing = await run_in_threadpool(scan_messages)
+
+    block_injection = True if request.block_on_injection is None else request.block_on_injection
+    block_confidential = (
+        user.block_confidential if request.block_on_confidential is None else request.block_on_confidential
+    )
+    injected = block_injection and any(should_block_injection(i, user.block_level) for i in injections)
+    blocked = injected or (block_confidential and bool(confidential))
+    findings = _summarise(spans, injections, confidential)
+    event = {
+        "source": "api",
+        "model": model,
+        "outcome": _outcome(findings, blocked),
+        "text": shown,
+        "findings": findings,
+    }
+
+    if blocked:
+        event_id = await run_in_threadpool(logs.record, user.id, status="blocked", **event)
+        kind = "injection" if injected else "confidential"
         return JSONResponse(
             status_code=403,
             content={
                 "error": "Request blocked by Sovereign-LLM-Guard",
-                "reason": block_message,
-                "details": block_detail,
-                "request_id": request_id,
+                "reason": "Prompt injection attempt detected"
+                if injected
+                else "Confidential or proprietary content detected",
+                "details": ". ".join(f["description"] for f in findings if f["kind"] == kind),
+                "request_id": event_id,
             },
         )
 
-    # Forward to Groq
+    api_key = security.decrypt(user.groq_key_encrypted) if user.groq_key_encrypted else None
+    if not api_key:
+        if not config.SHARED_GROQ_API_KEY:
+            raise HTTPException(400, "No Groq key saved. Add yours in Settings, then try again.")
+        if not await run_in_threadpool(logs.take_shared_key_slot, user.id):
+            raise HTTPException(
+                429, "You have used today's shared allowance. Add your own Groq key in Settings to continue."
+            )
+        api_key = config.SHARED_GROQ_API_KEY
+
+    options = request.model_dump(exclude_none=True)
+    payload = {k: v for k, v in options.items() if k in FORWARDED_OPTIONS}
+    payload.update(model=model, messages=outgoing)
+
+    event_id = await run_in_threadpool(logs.record, user.id, status="pending", **event)
     try:
-        groq_response = await call_groq(
-            messages=sanitized_messages,
-            model=request.model,
-            temperature=request.temperature,
-            max_tokens=request.max_tokens,
-        )
-        update_latest_log({"status": "success"})
-        return groq_response
-    except Exception as e:
-        update_latest_log({"status": "error", "error": str(e)})
-        raise HTTPException(status_code=502, detail=f"LLM provider error: {str(e)}")
+        if request.stream:
+            answer = StreamingResponse(await stream_groq(payload, api_key), media_type="text/event-stream")
+        else:
+            answer = await call_groq(payload, api_key)
+    except ProviderError as exc:
+        await run_in_threadpool(logs.set_status, event_id, "error", exc.message)
+        raise HTTPException(exc.status, exc.message)
+    await run_in_threadpool(logs.set_status, event_id, "success")
+    return answer
 
 
-@router.post("/guard/inspect")
-async def inspect_only(request: SimplePromptRequest):
-    """
-    Inspect a prompt WITHOUT forwarding to LLM.
-    Logs every call so the dashboard captures PII and injection stats
-    regardless of whether the caller is a demo app or a production client.
-    """
-    request_id = str(uuid.uuid4())[:8]
-
-    sanitized, pii_results = detect_and_redact_pii(request.prompt)
-    injection = detect_injection(sanitized)
-    sanitized, confidential_results = detect_confidential(sanitized)
-
-    blocked = injection["detected"]  # inspect always treats injection as blocked
-
-    append_log(
-        {
-            "id": request_id,
-            "timestamp": time.time(),
-            "original_messages": [{"role": "user", "content": request.prompt}],
-            "sanitized_messages": [{"role": "user", "content": sanitized}],
-            "pii_detected": len(pii_results) > 0,
-            "pii_types": list({r["type"] for r in pii_results}),
-            "injection_detected": injection["detected"],
-            "injection_reason": injection.get("reason", ""),
-            "confidential_detected": len(confidential_results) > 0,
-            "confidential_types": list({r["type"] for r in confidential_results}),
-            "blocked": blocked,
-            "block_reason": "injection" if blocked else "",
-            "model": request.model,
-            "status": "inspect",
-        }
-    )
-
+def _scan_response(result: ScanResult, findings: list[dict], outcome: str) -> dict:
     return {
-        "request_id": request_id,
-        "original": request.prompt,
-        "sanitized": sanitized,
-        "pii_detected": len(pii_results) > 0,
-        "pii_findings": pii_results,
-        "injection_detected": injection["detected"],
-        "injection_details": injection,
-        "confidential_detected": len(confidential_results) > 0,
-        "confidential_findings": confidential_results,
-        "safe_to_send": not injection["detected"],
+        "outcome": outcome,
+        "original": result.original,
+        "sanitized": result.sanitized,
+        "findings": findings,
+        "pii_detected": bool(result.spans),
+        "injection_detected": result.injection["detected"],
+        "confidential_detected": bool(result.confidential),
+        "safe_to_send": outcome != "blocked",
     }
+
+
+def _inspect(prompt: str, block_level: str, block_confidential: bool) -> dict:
+    result = scan(prompt)
+    findings = _summarise(result.spans, [result.injection], result.confidential)
+    blocked = should_block_injection(result.injection, block_level) or (
+        block_confidential and bool(result.confidential)
+    )
+    return _scan_response(result, findings, _outcome(findings, blocked))
+
+
+@router.post("/guard/inspect", tags=["guard"])
+def inspect_only(body: Prompt, user: User = Depends(api_caller)):
+    """Scan a prompt with the account's policy, without sending it to a model."""
+    response = _inspect(body.prompt, user.block_level, user.block_confidential)
+    response["request_id"] = logs.record(
+        user.id,
+        source="test",
+        status="inspect",
+        outcome=response["outcome"],
+        text=response["sanitized"],
+        findings=response["findings"],
+    )
+    return response
+
+
+@router.post("/api/demo/scan", tags=["guard"])
+def demo_scan(body: DemoPrompt, request: Request):
+    """The try-it box on the home page. Nothing is stored."""
+    limiter.check(f"demo:{security.client_ip(request)}", 60, 60)
+    return _inspect(body.prompt, "balanced", False)
+
+
+# ─── Dashboard data ───────────────────────────────────────────────────────────
+
+
+@router.get("/api/requests", tags=["dashboard"])
+def list_requests(
+    user: User = Depends(current_user),
+    limit: int = Query(50, ge=1, le=100),
+    before: Optional[int] = None,
+    outcome: Optional[Literal["passed", "redacted", "flagged", "blocked"]] = None,
+    q: str = Query("", max_length=200),
+):
+    return logs.list_events(user.id, limit=limit, before=before, outcome=outcome, query=q)
+
+
+@router.delete("/api/requests", tags=["dashboard"])
+def clear_requests(user: User = Depends(current_user)):
+    return {"deleted": logs.clear(user.id)}
+
+
+@router.get("/api/stats", tags=["dashboard"])
+def get_stats(
+    user: User = Depends(current_user),
+    days: int = Query(14, ge=1, le=90),
+    utc_offset: int = Query(0, ge=-840, le=840),
+):
+    return logs.stats(user.id, days=days, utc_offset_minutes=utc_offset)
