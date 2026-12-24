@@ -28,16 +28,15 @@ Tables are created automatically when the app first starts.
 ## 3. Create the web service
 
 1. Sign up at [render.com](https://render.com) with GitHub.
-2. Choose **New > Blueprint** and select this repository. Render reads `render.yaml`.
-3. Fill in the values it asks for:
+2. Press this button, or choose **New > Blueprint** and select this repository:
 
-   | Variable | Value |
-   |---|---|
-   | `DATABASE_URL` | The Neon connection string |
-   | `SIGNUP_CODE` | An invite code of your choice, or blank so anyone can sign up |
-   | `GROQ_API_KEY` | Blank, so each account uses its own key |
+   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/HitenAnand2207/LLMsafeguard)
 
+3. Paste the Neon connection string into `DATABASE_URL`. It is the only value you need to give.
 4. Apply it. The first build takes a few minutes.
+
+Anyone can sign up at first, and each account uses its own Groq key. To make it invite only, open
+the service in Render, go to **Environment** and add `SIGNUP_CODE` with a code of your choice.
 
 If Blueprints are not available to you, choose **New > Web Service** instead, select the
 repository, pick **Docker** and the **Free** instance type, set the health check path to

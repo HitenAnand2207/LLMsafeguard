@@ -54,7 +54,9 @@ Sovereign-LLM-Guard focuses on what teams most commonly leak in prompts (PII, cr
 - **An OpenAI-compatible endpoint**, including streaming and tool calls.
 - **A dashboard** with daily results, searchable history and a page for testing prompts.
 - **Private by design.** History holds the redacted text only. Originals are never stored.
-- **Free to host.** See [DEPLOY.md](DEPLOY.md).
+- **Free to host.** Follow [DEPLOY.md](DEPLOY.md), or go straight to:
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/HitenAnand2207/LLMsafeguard)
 
 ### A concrete example (before vs after)
 
