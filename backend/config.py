@@ -26,8 +26,17 @@ PRODUCTION = os.getenv("APP_ENV", "development").strip().lower() == "production"
 DATA_DIR = Path(os.getenv("DATA_DIR") or BACKEND_DIR / ".data")
 
 
+def clean_database_url(raw: str) -> str:
+    """Accepts the string as Neon copies it, including the `psql '...'` form."""
+    url = raw.strip().removeprefix("psql ").strip().strip("'\"")
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 def _database_url() -> str:
-    url = os.getenv("DATABASE_URL", "").strip()
+    url = clean_database_url(os.getenv("DATABASE_URL", ""))
     if not url:
         if PRODUCTION:
             raise RuntimeError(
@@ -36,9 +45,6 @@ def _database_url() -> str:
             )
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{(DATA_DIR / 'safeguard.db').as_posix()}"
-    for prefix in ("postgres://", "postgresql://"):
-        if url.startswith(prefix):
-            return "postgresql+psycopg://" + url[len(prefix):]
     return url
 
 

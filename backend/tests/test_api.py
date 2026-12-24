@@ -37,6 +37,19 @@ def chat(client, content, **extra):
     )
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "postgresql://u:p@host/db?sslmode=require",
+        " postgres://u:p@host/db?sslmode=require\n",
+        "psql 'postgresql://u:p@host/db?sslmode=require'",
+        '"postgresql://u:p@host/db?sslmode=require"',
+    ],
+)
+def test_database_url_is_accepted_however_it_was_copied(raw):
+    assert config.clean_database_url(raw) == "postgresql+psycopg://u:p@host/db?sslmode=require"
+
+
 def test_health(anon):
     assert anon.get("/health").json()["status"] == "healthy"
     assert anon.head("/health").status_code == 200
