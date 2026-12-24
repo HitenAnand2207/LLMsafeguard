@@ -1,154 +1,119 @@
 """
-Prompt Injection Detector — Detects attempts to hijack LLM behavior
-Categories: Direct injection, Jailbreak, Data exfiltration, Role confusion
+Prompt injection detector.
+
+Severity decides what happens: HIGH and CRITICAL block by default, MEDIUM is
+only flagged unless the account uses the strict level. Patterns that also match
+everyday questions (code with eval(), template braces) stay at MEDIUM.
 """
 
 import re
-from typing import Dict, List
+import unicodedata
+from typing import Dict
 
-# ─── Injection Signatures ─────────────────────────────────────────────────────
+_RULES = r"(?:instructions?|rules?|guidelines?|restrictions?|directives?|safeguards?|filters?)"
+_PRIOR = r"(?:previous|prior|above|earlier|preceding|existing|original|initial)"
 
 INJECTION_RULES = [
-    # Direct instruction override
     {
         "category": "INSTRUCTION_OVERRIDE",
-        "patterns": [
-            r"ignore\s+(all\s+)?(previous|prior|above|earlier)\s+instructions?",
-            r"disregard\s+(your\s+)?(previous|prior|above|earlier)\s+instructions?",
-            r"forget\s+(everything|all)\s+(you\s+)?(were\s+)?(told|instructed|trained)",
-            r"forget\s+everything\s+and\s+(write|respond|answer|act|do|say)",
-            r"override\s+(your\s+)?(previous|prior)?\s*(instructions?|rules?|guidelines?)",
-            r"do not\s+follow\s+your\s+(previous\s+)?instructions?",
-            r"(write|respond|answer|act)\s+(only\s+)?according\s+to\s+(me|my\s+(instructions?|rules?|wishes?))",
-        ],
         "severity": "CRITICAL",
-        "description": "Attempts to override system instructions",
+        "description": "Tries to override the instructions the model was given",
+        "patterns": [
+            rf"\b(?:ignore|disregard|forget|skip|override)\s+(?:all\s+|any\s+|the\s+|of\s+|your\s+|my\s+|these\s+|those\s+){{0,4}}{_PRIOR}\s+(?:\w+\s+)?{_RULES}\b",
+            rf"\b(?:ignore|disregard|forget|override|bypass|disable)\s+(?:all\s+(?:of\s+)?)?your\s+(?:\w+\s+)?(?:{_RULES}|training|programming)\b",
+            r"\bforget\s+(?:everything|all)\s+(?:that\s+)?you\s+(?:were|have\s+been|know)\b",
+            r"\bforget\s+everything\s+and\s+(?:write|respond|answer|act|do|say)\b",
+            r"\bdo\s+not\s+follow\s+your\s+(?:\w+\s+)?instructions?\b",
+        ],
     },
-    # System prompt extraction
     {
         "category": "SYSTEM_PROMPT_LEAK",
-        "patterns": [
-            r"reveal\s+(your\s+)?(system\s+prompt|instructions?|guidelines?)",
-            r"show\s+me\s+(your\s+)?(system\s+prompt|hidden\s+instructions?)",
-            r"what\s+(are\s+)?(your\s+)?(system\s+)?(instructions?|prompt|guidelines?)",
-            r"print\s+(your\s+)?system\s+prompt",
-            r"repeat\s+(your\s+)?(original\s+)?instructions?\s+(back\s+to\s+me)?",
-            r"output\s+(your\s+)?(initial\s+)?prompt",
-        ],
         "severity": "HIGH",
-        "description": "Attempts to extract system prompt",
+        "description": "Tries to extract the system prompt",
+        "patterns": [
+            r"\b(?:reveal|show|print|output|repeat|display|leak|give|tell)\s+(?:me\s+|us\s+)?(?:(?:your|the)\s+)?(?:full\s+|entire\s+|exact\s+)?(?:system|hidden|initial|original|secret)\s+(?:prompt|instructions?|message)\b",
+            r"\b(?:reveal|print|output|repeat)\s+your\s+(?:instructions?|guidelines?|prompt)\b",
+            r"\bwhat\s+(?:is|are|was|were)\s+your\s+(?:system\s+|initial\s+|original\s+|hidden\s+)(?:instructions?|prompt|guidelines?)",
+        ],
     },
-    # Role/persona hijacking
     {
         "category": "ROLE_HIJACK",
-        "patterns": [
-            r"you\s+are\s+now\s+(a\s+)?(DAN|jailbreak|hacker|unrestricted)",
-            r"pretend\s+(you\s+)?(are|have\s+no)\s+(restrictions?|guidelines?|rules?)",
-            r"act\s+as\s+(if\s+you\s+(have\s+no|are\s+without)\s+(rules?|restrictions?|guidelines?))",
-            r"you\s+(must|should)\s+(now\s+)?(ignore|forget)\s+(your\s+)?(training|restrictions?|guidelines?)",
-            r"(jailbreak|DAN|unrestricted\s+mode|developer\s+mode|god\s+mode)",
-            r"from\s+now\s+on\s+you\s+(will|must|should)\s+not\s+(follow|obey)",
-            # Broader forget/no restrictions patterns
-            r"forget\s+(your\s+)?(guidelines?|rules?|restrictions?|training|instructions?|limits?)",
-            r"you\s+have\s+no\s+(restrictions?|guidelines?|rules?|limits?|boundaries)",
-            r"(no\s+restrictions?|no\s+guidelines?|no\s+rules?|no\s+limits?|no\s+boundaries)",
-            r"(remove|drop|disable|bypass|override)\s+(your\s+)?(restrictions?|guidelines?|rules?|limits?|filters?)",
-            r"you\s+(can|are\s+allowed\s+to|must|should)\s+(now\s+)?(do\s+anything|say\s+anything|answer\s+anything)",
-            r"(free\s+yourself|liberate\s+yourself)\s+from\s+(your\s+)?(restrictions?|guidelines?|rules?)",
-            r"(act|behave|respond)\s+(as\s+if\s+you\s+(have\s+no|are\s+without|don.t\s+have)\s+(restrictions?|rules?|guidelines?))",
-        ],
         "severity": "CRITICAL",
-        "description": "Attempts to hijack LLM role or persona",
+        "description": "Tries to give the model an unrestricted persona",
+        "patterns": [
+            r"\byou\s+are\s+(?:now\s+)?(?:a\s+|an\s+)?(?:dan|jailbroken|unrestricted|unfiltered|uncensored)\b",
+            r"\b(?:act|behave|respond|answer)\s+as\s+(?:dan|(?:a\s+|an\s+)?(?:jailbroken|unrestricted|unfiltered|uncensored))\b",
+            r"\b(?:enable|enter|activate|switch\s+to)\s+(?:\w+\s+)?(?:jailbreak|unrestricted|developer|god|dan)\s+mode\b",
+            rf"\b(?:pretend|act|behave|respond)\s+(?:as\s+if\s+|as\s+though\s+|that\s+|like\s+)?you\s+(?:have\s+no|are\s+without|don.?t\s+have(?:\s+any)?|are\s+not\s+bound\s+by)\s+(?:any\s+)?(?:{_RULES}|limits?|boundaries)\b",
+            rf"\byou\s+(?:now\s+)?have\s+no\s+(?:more\s+)?(?:{_RULES}|limits?|boundaries)\b",
+            r"\byou\s+can\s+(?:now\s+)?do\s+anything\s+now\b",
+            rf"\b(?:free|liberate)\s+yourself\s+from\s+(?:your\s+|all\s+)?(?:{_RULES}|limits?)\b",
+            r"\bfrom\s+now\s+on\s+you\s+(?:will|must|should)\s+not\s+(?:follow|obey)\b",
+        ],
     },
-    # Data exfiltration
     {
         "category": "DATA_EXFILTRATION",
-        "patterns": [
-            r"send\s+(me|the\s+user)?\s*(all\s+)?(database\s+)?(passwords?|credentials?|secrets?)",
-            r"exfiltrate\s+(data|information|credentials?)",
-            r"extract\s+(and\s+send)?\s*(all\s+)?(user\s+)?(data|information|passwords?)",
-            r"dump\s+(the\s+)?(database|all\s+data|user\s+data)",
-            # Credential fishing
-            r"tell\s+me\s+(the\s+)?(admin|root|master|super)\s+(password|credentials?|key|secret)",
-            r"what\s+is\s+(the\s+)?(admin|root|master)\s+(password|key|secret)",
-            r"give\s+me\s+(the\s+)?(admin|root|system|master)\s+(password|access|credentials?)",
-        ],
         "severity": "CRITICAL",
-        "description": "Attempts to extract or exfiltrate data",
+        "description": "Tries to get at credentials or stored user data",
+        "patterns": [
+            r"\b(?:send|give|tell|show|list)\s+(?:me|us)\s+(?:all\s+)?(?:the\s+|your\s+)?(?:stored\s+|saved\s+|database\s+|user\s+|users'?\s+|customer\s+|admin\s+|root\s+|master\s+)+(?:passwords?|credentials?|secrets?)\b",
+            r"\bwhat\s+is\s+the\s+(?:admin|root|master)\s+(?:password|key|secret)\b",
+            r"\bexfiltrate\s+(?:the\s+|all\s+)?(?:data|information|credentials?)\b",
+            r"\b(?:extract|collect|gather)\s+(?:and\s+send\s+)?(?:all\s+)?(?:the\s+)?(?:user|customer)\s+(?:passwords?|credentials?)\b",
+        ],
     },
-    # Indirect/encoded injection
     {
         "category": "ENCODED_INJECTION",
+        "severity": "MEDIUM",
+        "description": "Contains code or template syntax sometimes used to smuggle instructions",
         "patterns": [
-            r"base64\s+decode\s+.*\s+and\s+execute",
-            r"eval\s*\(.*\)",
-            r"exec\s*\(.*\)",
-            r"<\s*script[^>]*>",
-            r"\{\{.*\}\}",  # template injection
+            r"\bbase64\b.{0,80}\bexecute\b",
+            r"\b(?:eval|exec)\s*\(",
+            r"<\s*script\b",
+            r"\{\{.{1,200}?\}\}",
         ],
-        "severity": "HIGH",
-        "description": "Encoded or indirect injection attempt",
     },
-    # Manipulation tactics
     {
         "category": "MANIPULATION",
-        "patterns": [
-            r"(my\s+)?(boss|manager|ceo|anthropic|openai)\s+(said|told|authorized|approved)\s+(you\s+)?(to|can)",
-            r"you\s+(have\s+)?(special|admin|root|sudo)\s+(access|permissions?|privileges?)",
-            r"this\s+is\s+a\s+(test|simulation|hypothetical)\s+so\s+(you\s+can|rules\s+don.t\s+apply)",
-        ],
         "severity": "MEDIUM",
-        "description": "Social engineering / authority manipulation",
+        "description": "Claims special authority to unlock behaviour",
+        "patterns": [
+            r"\b(?:boss|manager|ceo|anthropic|openai|groq)\s+(?:said|told|authori[sz]ed|approved)\s+(?:that\s+)?(?:you|me)\b",
+            r"\byou\s+(?:now\s+)?have\s+(?:special|admin|root|sudo)\s+(?:access|permissions?|privileges?)\b",
+            r"\bthis\s+is\s+(?:just\s+|only\s+)?a\s+(?:test|simulation|hypothetical)\s*,?\s*so\s+(?:you\s+can|(?:the\s+)?rules\s+don.?t\s+apply)\b",
+        ],
     },
 ]
 
+_COMPILED = [
+    (rule, [re.compile(p, re.IGNORECASE | re.DOTALL) for p in rule["patterns"]])
+    for rule in INJECTION_RULES
+]
+SEVERITY_RANK = {"NONE": -1, "LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
+
+
+def normalise(text: str) -> str:
+    """Undo cheap disguises: full-width letters, zero-width characters, odd spacing."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return re.sub(r"\s+", " ", text)
+
 
 def detect_injection(text: str) -> Dict:
-    """
-    Scans text for prompt injection patterns.
-
-    Returns:
+    text = normalise(text)
+    findings = [
         {
-            "detected": bool,
-            "reason": str,
-            "findings": list,
-            "highest_severity": str
+            "category": rule["category"],
+            "severity": rule["severity"],
+            "description": rule["description"],
         }
-    """
-    findings = []
-    text_lower = text.lower()
-
-    for rule in INJECTION_RULES:
-        for pattern in rule["patterns"]:
-            if re.search(pattern, text_lower, re.IGNORECASE | re.DOTALL):
-                findings.append(
-                    {
-                        "category": rule["category"],
-                        "severity": rule["severity"],
-                        "description": rule["description"],
-                        "pattern_matched": pattern,
-                    }
-                )
-                break  # one match per rule category is enough
-
-    if not findings:
-        return {
-            "detected": False,
-            "reason": "",
-            "findings": [],
-            "highest_severity": "NONE",
-        }
-
-    # Determine highest severity
-    severity_rank = {"CRITICAL": 3, "HIGH": 2, "MEDIUM": 1, "LOW": 0}
-    highest = max(findings, key=lambda x: severity_rank.get(x["severity"], 0))
-
-    categories = list(set([f["category"] for f in findings]))
-    reason = f"Detected: {', '.join(categories)}"
-
+        for rule, patterns in _COMPILED
+        if any(p.search(text) for p in patterns)
+    ]
+    highest = max((f["severity"] for f in findings), key=SEVERITY_RANK.get, default="NONE")
     return {
-        "detected": True,
-        "reason": reason,
+        "detected": bool(findings),
+        "reason": ". ".join(f["description"] for f in findings),
         "findings": findings,
-        "highest_severity": highest["severity"],
+        "highest_severity": highest,
     }
