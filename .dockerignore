@@ -1,9 +1,6 @@
-**/.git
-**/.env
-**/.data
-**/.venv*
-**/node_modules
-**/dist
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!python
 **/__pycache__
-**/.pytest_cache
-backend/tests

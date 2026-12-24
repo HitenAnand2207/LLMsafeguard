@@ -1,19 +1,11 @@
-# One image: builds the site, then serves it and the API from a single process.
-FROM node:22-alpine AS web
-WORKDIR /web
-COPY frontend/package*.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm run build
-
+# The proxy, for a team or a server. Put it behind your own network or gateway:
+# it has no login of its own.
 FROM python:3.12-slim
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 APP_ENV=production FRONTEND_DIST=/app/web
-WORKDIR /app/backend
-COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/ ./
-COPY --from=web /web/dist /app/web
-RUN useradd --create-home app && mkdir /data && chown app /data
+WORKDIR /config
+COPY pyproject.toml README.md LICENSE /src/
+COPY python /src/python
+RUN pip install --no-cache-dir /src && rm -r /src && useradd --create-home app
 USER app
-EXPOSE 8000
-CMD ["python", "main.py"]
+EXPOSE 4141
+ENTRYPOINT ["safeguard"]
+CMD ["proxy", "--host", "0.0.0.0"]
