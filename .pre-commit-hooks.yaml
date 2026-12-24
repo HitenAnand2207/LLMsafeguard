@@ -1,0 +1,6 @@
+- id: safeguard
+  name: Safeguard scan
+  description: Find secrets, personal data and injected instructions before they are committed.
+  entry: safeguard scan
+  language: python
+  types: [text]

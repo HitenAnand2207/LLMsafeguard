@@ -1,0 +1,24 @@
+name: Safeguard scan
+description: Find secrets, personal data and injected instructions in prompts, test data and agent files.
+branding:
+  icon: shield
+  color: blue
+inputs:
+  paths:
+    description: Files or folders to scan, separated by spaces
+    default: "."
+  strict:
+    description: Set to true to also report likely false alarms and weaker signs
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        STRICT: ${{ inputs.strict }}
+        PYTHONPATH: ${{ github.action_path }}/python
+      run: |
+        read -ra paths <<< "$PATHS"
+        [ "$STRICT" = "true" ] && paths+=(--strict)
+        python3 -m llmsafeguard scan --format github "${paths[@]}"
