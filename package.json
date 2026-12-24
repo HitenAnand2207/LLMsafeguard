@@ -1,0 +1,19 @@
+{
+  "name": "llmsafeguard",
+  "version": "3.0.0",
+  "description": "Keep private data out of AI models, and out of the wrong tools. No account, no dependencies.",
+  "keywords": ["llm", "ai", "agents", "security", "pii", "redaction", "prompt-injection", "guardrails", "mcp"],
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/HitenAnand2207/LLMsafeguard.git" },
+  "homepage": "https://hitenanand2207.github.io/LLMsafeguard/",
+  "type": "module",
+  "exports": { ".": { "types": "./js/index.d.ts", "default": "./js/index.js" } },
+  "types": "./js/index.d.ts",
+  "files": ["js"],
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "sync-rules": "node scripts/sync-rules.mjs",
+    "test": "node scripts/sync-rules.mjs --check && node --test tests/cases.test.js"
+  }
+}
