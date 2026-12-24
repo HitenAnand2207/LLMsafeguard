@@ -1,72 +1,25 @@
-# Security Policy
+# Security
 
-## Supported Versions
+## Report a problem
 
-| Version | Supported |
-| ------- | --------- |
-| 2.0.x   | ✅ Yes     |
-| < 2.0   | ❌ No      |
+Please report privately through a
+[GitHub security advisory](https://github.com/HitenAnand2207/LLMsafeguard/advisories/new),
+not in a public issue. Say what happens, how to repeat it and which version you use.
 
----
+Report privately:
 
-## Reporting a Vulnerability
+- a way to get a hidden value into a tool or link that should not receive it
+- a value written to a log, or sent to the wrong provider
+- a way for a website or another machine to use a proxy running on `127.0.0.1`
 
-If you discover a security vulnerability in Sovereign-LLM-Guard, **please do not open a public GitHub issue.**
+A value or an attack that is simply not recognised is a normal
+[issue](https://github.com/HitenAnand2207/LLMsafeguard/issues). Use a made-up example.
 
-Instead, report it privately so we can fix it before it is disclosed publicly.
+The latest version on `main` receives fixes.
 
-**How to report:**
-- Open a [GitHub Security Advisory](https://github.com/HitenAnand2207/LLMsafeguard/advisories/new) (preferred)
-- Or email the maintainer directly (hiten.anand10@gmail.com)
+## How it handles data
 
-Please include:
-- A description of the vulnerability
-- Steps to reproduce it
-- The potential impact (what an attacker could do)
-- Your environment (OS, Python version, how you are running the guard)
-
-We will acknowledge your report within **72 hours** and aim to release a fix within **14 days** for critical issues.
-
----
-
-## Scope
-
-The following are in scope for security reports:
-
-- **Bypass of PII detection** — a pattern that should be redacted but is not
-- **Bypass of prompt injection detection** — an attack that passes through undetected
-- **Authentication or authorization issues** in the API
-- **Dependency vulnerabilities** in `requirements.txt` or `package.json`
-- **Information disclosure** via logs, error messages, or API responses
-- **SSRF** via the proxy forwarding logic
-
-The following are out of scope:
-
-- Attacks that require direct access to the server running the guard (if they can access your server, the guard is not your first problem)
-- Issues in the Groq API itself (report those to Groq)
-- False positives or false negatives in detection (open a normal issue for those)
-
----
-
-## Security Design Notes
-
-- **Passwords** are hashed with Argon2id. Logins use random tokens in `HttpOnly`, `SameSite=Lax` cookies, and only their hashes are stored.
-- **API keys** are stored as hashes and shown once. They can send prompts but cannot read history or settings.
-- **Groq keys** are encrypted with a key derived from `SECRET_KEY`.
-- **History** contains redacted text only. Anything the detectors miss is stored as written.
-- **Rate limits** apply to log-ins, the public demo and each account. They are held in memory, so run a single instance.
-- **Emails are not verified**, and there are no reset emails. Recovery uses a one-time code.
-- **Never commit `.env`.** It is already in `.gitignore`.
-
----
-
-## Disclosure Policy
-
-We follow **coordinated disclosure**:
-
-1. You report privately
-2. We confirm and fix the issue
-3. We release the fix
-4. We credit you in the release notes (unless you prefer to stay anonymous)
-
-Thank you for helping keep Sovereign-LLM-Guard and its users safe.
+- Real values stay in memory, in the session that hid them. They are written to disk only by `redact --map`, or by your own code with `export()`. Treat both as secrets.
+- The library makes no network requests. The proxy contacts only the provider named in the path, and there is no usage tracking.
+- The proxy listens on `127.0.0.1` by default, refuses requests from websites, and passes your API key on without storing it. It has no login, so do not expose it to the internet.
+- The website scans in the browser and sends nothing.
