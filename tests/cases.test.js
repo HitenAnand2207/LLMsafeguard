@@ -90,3 +90,11 @@ test("a saved conversation carries on", () => {
   assert.equal(second.protect("b@x.io a@x.io"), "[EMAIL_2_k] [EMAIL_1_k]");
   assert.equal(second.restore("[PHONE_1_k]"), "9876543210");
 });
+
+test("a saved chat keeps its labels when the text and settings change", () => {
+  const first = new Safeguard().session();
+  first.protect("mail a@x.io");
+  const next = new Safeguard({ custom: [{ type: "NAME", values: ["Rahul"] }] }).load(first.export());
+  assert.equal(next.protect("Rahul: b@x.io, a@x.io"), "[NAME_1]: [EMAIL_2], [EMAIL_1]");
+  assert.equal(next.restore("[EMAIL_1] [NAME_1]"), "a@x.io Rahul");
+});

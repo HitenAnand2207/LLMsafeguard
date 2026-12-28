@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { Safeguard } from "llmsafeguard";
+import { startChat } from "./chat";
 import { INSTALL, OUTCOMES, SAMPLES } from "./samples";
 
 const REPO = "https://github.com/HitenAnand2207/LLMsafeguard";
@@ -40,18 +40,19 @@ function Outcome({ value }) {
   );
 }
 
-function CopyButton({ text }) {
-  const [state, setState] = useState("Copy");
+function CopyButton({ text, label = "Copy", onCopy, className = "" }) {
+  const [state, setState] = useState(label);
   const copy = async () => {
+    onCopy?.();
     try {
       await navigator.clipboard.writeText(text);
       setState("Copied");
     } catch {
       setState("Select it and copy by hand");
     }
-    setTimeout(() => setState("Copy"), 2000);
+    setTimeout(() => setState(label), 2000);
   };
-  return <button type="button" className="button small" onClick={copy} aria-live="polite">{state}</button>;
+  return <button type="button" className={`button small ${className}`} onClick={copy} aria-live="polite">{state}</button>;
 }
 
 function Code({ title, code }) {
@@ -63,9 +64,10 @@ function Code({ title, code }) {
   );
 }
 
-const plainGuard = new Safeguard();
-
-function Letter({ text, setText, safe, report }) {
+function Letter({ text, setText, names, setNames, answer, setAnswer, session, safe, report, started, onCopied, onReset }) {
+  const before = session.held.length;
+  const restored = session.restore(answer);
+  const keptInLink = session.held.length > before;
   return (
     <div className="letter">
       <div className="samples" role="group" aria-label="Examples">
@@ -75,23 +77,43 @@ function Letter({ text, setText, safe, report }) {
       </div>
       <div className="letter-sides">
         <div>
-          <label htmlFor="prompt">Your app sends</label>
-          <textarea id="prompt" value={text} maxLength={20000} spellCheck={false} onChange={(e) => setText(e.target.value)} />
+          <label htmlFor="prompt">Your message</label>
+          <textarea id="prompt" value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} />
         </div>
         <div>
           <div className="side-head">
-            <h2>The model receives</h2>
+            <h2>What the AI sees</h2>
             <Outcome value={report.outcome} />
           </div>
           <div className="received">
             {text.trim() ? <p className="prose" key={text}><Labelled text={safe} /></p> : <p className="muted">Write something to see what the model would get.</p>}
           </div>
+          <CopyButton className="primary" label="Copy safe version" text={safe} onCopy={onCopied} />
         </div>
+      </div>
+      <div className="names">
+        <label htmlFor="names">Also hide these names or words, separated by commas</label>
+        <input id="names" value={names} spellCheck={false} autoComplete="off" placeholder="Rahul, Acme Corp" onChange={(e) => setNames(e.target.value)} />
       </div>
       {[...report.injection, ...report.confidential].map((finding) => (
         <p key={finding.category} className="notice">{finding.description}.</p>
       ))}
-      <p className="hint">This runs in your browser, with the same code you would install. Nothing you type is sent anywhere.</p>
+      <div className="letter-sides answer">
+        <div>
+          <label htmlFor="answer">Paste the AI's answer</label>
+          <textarea id="answer" value={answer} spellCheck={false} placeholder="Hello, we will write to [EMAIL_1] today." onChange={(e) => setAnswer(e.target.value)} />
+        </div>
+        <div>
+          <h2>The answer with your real values</h2>
+          <div className="received">
+            {answer.trim() ? <p className="prose">{restored}</p> : <p className="muted">Labels are swapped back here, on your device.</p>}
+          </div>
+          {answer.trim() && <CopyButton label="Copy answer" text={restored} />}
+        </div>
+      </div>
+      {keptInLink && <p className="hint">A label inside a link was left in place, because opening that link would send the value to a website.</p>}
+      {started && <p className="actions"><button type="button" className="button small" onClick={onReset}>Start a new chat</button><span className="hint">Until then, each label keeps its meaning, so you can send follow-up messages.</span></p>}
+      <p className="hint">This runs in your browser. Nothing you type is sent anywhere or saved, and closing the page forgets it. Read the safe version before you send it: names and street addresses are only hidden if you list them.</p>
     </div>
   );
 }
@@ -190,10 +212,15 @@ function Install() {
 
 export default function App() {
   const [text, setText] = useState(SAMPLES["Support ticket"]);
-  const { session, safe, report } = useMemo(() => {
-    const session = plainGuard.session();
-    return { session, safe: session.protect(text), report: plainGuard.scan(text) };
-  }, [text]);
+  const [names, setNames] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [saved, setSaved] = useState(null); // labels already given to an AI, which must keep their meaning
+  const { session, safe, report } = useMemo(() => startChat(text, names, saved), [text, names, saved]);
+  const reset = () => {
+    setSaved(null);
+    setText("");
+    setAnswer("");
+  };
 
   return (
     <div className="landing">
@@ -210,9 +237,11 @@ export default function App() {
         <section className="hero">
           <h1>The model never needs the real password</h1>
           <p>Safeguard gives AI models labels instead of private data, then decides which of your tools may have the real values. If a hidden instruction fools the model, the values Safeguard hid are not there to leak.</p>
-          <p className="actions"><a className="button primary" href="#install">Add it to your project</a><span className="muted">Free and open source. No account.</span></p>
+          <p className="actions"><a className="button primary" href="#try">Use it with any AI chat</a><a className="button" href="#install">Add it to your project</a><span className="muted">Free and open source. No account.</span></p>
         </section>
-        <section className="envelope" aria-label="Try it"><Letter {...{ text, setText, safe, report }} /></section>
+        <section className="envelope" id="try" aria-label="Use it with any AI chat">
+          <Letter {...{ text, setText, names, setNames, answer, setAnswer, session, safe, report }} started={saved !== null} onCopied={() => setSaved(session.export())} onReset={reset} />
+        </section>
 
         <section className="block">
           <div className="intro">

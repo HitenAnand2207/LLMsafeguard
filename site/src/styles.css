@@ -82,6 +82,11 @@ textarea { display: block; resize: vertical; }
 .received { min-height: 13rem; padding: 0.65rem 0; font-size: 1.1rem; line-height: 1.65; }
 .received .tinted { animation: cover 0.5s 0.15s cubic-bezier(0.7, 0, 0.2, 1) backwards; }
 @keyframes cover { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.letter .button.small { justify-self: start; }
+.letter-sides.answer { padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.answer textarea, .answer .received { min-height: 8rem; }
+.names { display: grid; gap: 0.4rem; }
+.names input { width: 100%; padding: 0.6rem 0.75rem; border: 1px solid var(--control); border-radius: 4px; background: var(--paper); }
 .facts { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem 3rem; padding: 3.5rem 0 0; }
 .facts h2 { font-size: 1.5rem; }
 .facts dl > div { display: grid; grid-template-columns: 11rem 1fr; gap: 1rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); }
@@ -130,7 +135,8 @@ mark { padding: 0 0.15em; background: #ffe39a; color: var(--ink); font-weight: 6
 
 @media (max-width: 800px) {
   .letter-sides, .facts, .block .intro, .tools { grid-template-columns: 1fr; }
-  .letter textarea, .received { min-height: 10rem; }
+  .letter textarea { min-height: 10rem; }
+  .received { min-height: 0; }
 }
 @media (max-width: 480px) {
   .top nav { gap: 0.9rem; }

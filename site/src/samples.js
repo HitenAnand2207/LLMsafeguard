@@ -54,10 +54,11 @@ const { args, held } = chat.release("send_email", answer.toolArgs);`],
     ],
   },
   "Any app": {
-    note: "Run the proxy on your machine and change one address. It works with streaming and tool calls, and your API key goes straight to the provider.",
+    note: "Put safeguard run in front of the command that starts your app. It works with apps that use the OpenAI or Anthropic libraries, including streaming and tool calls, and your API key still goes to your provider.",
     steps: [
-      ["Start it", "safeguard proxy"],
-      ["Point your app at it", `OPENAI_BASE_URL=http://127.0.0.1:4141/openai/v1
+      ["Install", "pip install llmsafeguard-ai"],
+      ["Start your app", "safeguard run -- python app.py"],
+      ["Or keep a proxy running with safeguard proxy, and point apps at it", `OPENAI_BASE_URL=http://127.0.0.1:4141/openai/v1
 ANTHROPIC_BASE_URL=http://127.0.0.1:4141/anthropic`],
     ],
   },
