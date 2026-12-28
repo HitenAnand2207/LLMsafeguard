@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import Iterator
@@ -165,6 +166,41 @@ def proxy(args, guard: Safeguard) -> int:
     return 0
 
 
+def run_app(args, guard: Safeguard) -> int:
+    from .mcp import find_program
+    from .proxy import Proxy
+
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        raise SystemExit("safeguard: add the app's command, for example: safeguard run -- python app.py")
+    program = find_program(command[0])
+    if not program:
+        print(f"safeguard: could not find the command {command[0]}", file=sys.stderr)
+        return 127
+    upstreams, env = dict(_settings(args).get("upstreams", {})), dict(os.environ)
+    addresses = {}
+    for variable, name, version in (("OPENAI_BASE_URL", "openai", "/v1"), ("ANTHROPIC_BASE_URL", "anthropic", "")):
+        if env.get(variable):  # the app already uses another provider: keep sending its key there
+            upstreams[name], version = env[variable], ""
+        addresses[variable] = f"/{name}{version}"
+    with Proxy(("127.0.0.1", 0), guard, upstreams, args.block) as server:
+        for variable, path in addresses.items():
+            env[variable] = f"http://127.0.0.1:{server.server_address[1]}{path}"
+        app = subprocess.Popen([program, *command[1:]], env=env)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        while True:
+            try:
+                code = app.wait()
+                break
+            except KeyboardInterrupt:
+                pass  # Ctrl-C reaches the app too, which decides when to stop
+        server.shutdown()
+        if not server.used:
+            print("safeguard: no AI request came through, so nothing was protected. The app may set its own "
+                  "address instead of reading OPENAI_BASE_URL or ANTHROPIC_BASE_URL.", file=sys.stderr)
+    return code
+
+
 def mcp(args, guard: Safeguard) -> int:
     from .mcp import run
 
@@ -207,6 +243,10 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("--host", default="127.0.0.1")
     command.add_argument("--port", type=int, default=4141)
     command.add_argument("--block", action="store_true", help="refuse requests that contain injected instructions")
+
+    command = add("run", run_app, "Run an app with its OpenAI and Anthropic requests protected.")
+    command.add_argument("--block", action="store_true", help="refuse requests that contain injected instructions")
+    command.add_argument("command", nargs=argparse.REMAINDER, metavar="-- command")
 
     command = add("mcp", mcp, "Wrap an MCP server so its results and tool calls are protected.")
     command.add_argument("--block", action="store_true", help="withhold results that contain injected instructions")

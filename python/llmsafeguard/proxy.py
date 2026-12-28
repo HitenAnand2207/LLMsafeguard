@@ -255,6 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError, EOFError):
             return self._error(400, "Safeguard could not read the request as a JSON object, so it did not send it on.")
 
+        self.server.used = True
         session = self.server.conversations.open(body)
         warnings = [
             finding
@@ -390,6 +391,7 @@ class Proxy(ThreadingHTTPServer):
 
     def __init__(self, address: tuple[str, int], guard: Safeguard, upstreams: dict | None = None, block: bool = False):
         self.guard, self.block = guard, block
+        self.used = False  # has any prompt been checked?
         self.upstreams = {**UPSTREAMS, **(upstreams or {})}
         for name, url in self.upstreams.items():
             if urlsplit(url).scheme not in ("http", "https"):

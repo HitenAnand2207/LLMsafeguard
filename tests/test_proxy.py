@@ -1,6 +1,7 @@
 """Runs the proxy against a stand-in provider on this machine."""
 
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -9,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from llmsafeguard import Safeguard
+from llmsafeguard.cli import main
 from llmsafeguard.proxy import Proxy
 
 KEY = "sk-proj-1234567890abcdef"
@@ -197,3 +199,29 @@ def test_provider_that_cannot_be_reached(start):
     send.provider.server_close()
     status, text = send(user("hi"))
     assert status == 502 and "Could not reach openai" in text
+
+
+APP = r"""
+import json, os, sys, urllib.request
+url = os.environ["OPENAI_BASE_URL"] + "/chat/completions"
+body = {"messages": [{"role": "user", "content": "mail a@x.io"}]}
+if "call" in sys.argv:
+    request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    answer = json.load(urllib.request.urlopen(request, timeout=10))
+    assert answer["choices"][0]["message"]["content"] == "Hi a@x.io"
+sys.exit(3)
+"""
+
+
+def test_run_protects_an_app_and_keeps_its_provider(start, tmp_path, monkeypatch, capfd):
+    provider = start({"choices": [{"message": {"role": "assistant", "content": "Hi [EMAIL_1]"}}]}).provider
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{provider.server_port}/other/v1")
+    (tmp_path / "app.py").write_text(APP)
+    assert main(["run", "--", sys.executable, "app.py", "call"]) == 3
+    path, _, body = provider.seen[0]
+    assert path == "/other/v1/chat/completions" and body["messages"][0]["content"] == "mail [EMAIL_1]"
+    assert "nothing was protected" not in capfd.readouterr().err
+    assert main(["run", "--", sys.executable, "app.py"]) == 3
+    assert "nothing was protected" in capfd.readouterr().err
+    assert main(["run", "--", "no-such-command"]) == 127
