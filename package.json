@@ -1,6 +1,6 @@
 {
   "name": "llmsafeguard",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Keep private data out of AI models, and out of the wrong tools. No account, no dependencies.",
   "keywords": ["llm", "ai", "agents", "security", "pii", "redaction", "prompt-injection", "guardrails", "mcp"],
   "license": "Apache-2.0",
