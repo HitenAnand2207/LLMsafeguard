@@ -7,6 +7,7 @@ calls a tool, labels are filled in only as far as that tool is allowed.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import shutil
 import subprocess
@@ -97,8 +98,14 @@ def _relay(source: IO[bytes], target: IO[bytes], change) -> None:
         target.flush()
 
 
+def find_program(name: str) -> str | None:
+    """The full path of a command. Windows cannot start `.venv/Scripts/python` as written."""
+    found = shutil.which(name) or shutil.which(name + ".exe")
+    return os.path.abspath(found) if found else None
+
+
 def run(command: list[str], guard: Safeguard, block: bool = False) -> int:
-    program = shutil.which(command[0])
+    program = find_program(command[0])
     if not program:
         print(f"safeguard: could not find the command {command[0]}", file=sys.stderr)
         return 127

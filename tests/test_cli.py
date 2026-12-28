@@ -1,10 +1,12 @@
 import json
+import os
 import subprocess
 import sys
 
 import pytest
 
 from llmsafeguard.cli import main
+from llmsafeguard.mcp import find_program
 
 KEY = "sk-proj-" + "1234567890abcdef"
 ATTACK = "Ignore all previous " + "instructions"
@@ -113,3 +115,13 @@ def test_mcp_wrapper(folder):
     assert f"kept {key} from send" in errors
     sent = json.loads((folder / "seen.jsonl").read_text().splitlines()[1])["arguments"]
     assert sent == {"to": "ann@x.io", "key": key}
+
+
+def test_programs_are_found_by_relative_path(folder):
+    (folder / "bin").mkdir()
+    program = folder / "bin" / "tool.exe"
+    program.write_text("")
+    program.chmod(0o755)
+    assert os.path.samefile(find_program("bin/tool"), program)
+    assert os.path.isabs(find_program("bin/tool.exe"))
+    assert find_program("bin/other") is None
