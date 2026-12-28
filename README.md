@@ -3,7 +3,8 @@
 **Give AI models labels instead of private data, and decide which tools get the real values.**
 
 Open source. No account, no server to sign up for, no dependencies.
-[Try it in your browser](https://hitenanand2207.github.io/LLMsafeguard/).
+[Use it in your browser](https://hitenanand2207.github.io/LLMsafeguard/) with ChatGPT or any AI chat:
+copy the safe version, then paste the answer back to see the real values.
 
 ```
 your app      "Email rahul@example.com, the password is TempPass#123"
@@ -84,6 +85,21 @@ const { args, held } = chat.release("send_email", toolArgs);
 ```
 
 ### With any app, without changing its code
+
+```sh
+safeguard run -- python app.py
+```
+
+This protects any command that uses the OpenAI or Anthropic libraries, by setting
+`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` for it. If you already set one of
+them, requests still go to that provider. It warns you when the app made no
+request through it.
+
+Credentials are never given to tools, so a coding agent that rewrites a file
+containing a password would write the label instead. Keep it for apps, not for
+agents that edit such files.
+
+For other providers, or several apps at once, keep a proxy running:
 
 ```sh
 safeguard proxy
